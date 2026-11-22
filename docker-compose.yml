@@ -5,7 +5,7 @@ services:
     container_name: vikunja-map
     env_file: .env
     ports:
-      - "8000:8000"
+      - "${MAP_PORT:-18008}:8000" # host port; 8000 inside the container
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]

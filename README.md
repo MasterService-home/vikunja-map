@@ -23,8 +23,9 @@ that gate everything downstream, and the longest blocking chain at a glance.
 - **Leverage panel** — click a task to see how many tasks it unblocks directly,
   the full downstream set, and the longest chain starting from it.
 - **Critical path** — the longest chain of `blocks` among **open** tasks.
-- **Project filter & task lookup** — tick projects in the tree to show only those;
-  click a task in the tree to highlight it in the graph.
+- **Project filter & task lookup** — tick projects in the side list to highlight
+  them in place (the others fade, nothing moves); click a task to find it in the graph.
+- **Two-column layout** — project/task list on the left, graph on the right.
 - **Full tree** — every project (nested) and task with status, priority, labels
   and relation counts.
 - **Done/cancelled excluded from the maths** — completed tasks stay visible but
@@ -58,7 +59,7 @@ The token is only ever read from the environment — keep it in your `.env`
 ```bash
 cp .env.example .env     # set VIKUNJA_URL and VIKUNJA_TOKEN
 docker compose up -d --build
-# open http://localhost:8000
+# open http://localhost:18008 (set MAP_PORT in .env to change it)
 ```
 
 ## Portainer (behind Traefik)

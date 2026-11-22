@@ -115,7 +115,7 @@ def build(projs, tasks, edges):
             'title': f"#{tid} · {html.escape(t['title'])}\n[{html.escape(pmap[pid]['title'])}]\n{'DONE' if t['done'] else 'open'} · priority {t.get('priority', 0)}",
             'color': {'background': colors.get(pid, '#888'), 'border': '#222',
                       'highlight': {'background': colors.get(pid, '#888'), 'border': '#f2c14e'}},
-            'shape': 'dot', 'size': 22 + (10 if t.get('priority', 0) >= 3 else 0),
+            'shape': 'dot', 'size': 10 + (4 if t.get('priority', 0) >= 3 else 0),
             'opacity': 0.45 if t['done'] else 1.0,
             })
         meta[tid] = {'t': short(t['title'], 70), 'p': pmap[pid]['title'], 'pid': pid,
@@ -175,16 +175,21 @@ def build(projs, tasks, edges):
 <title>Vikunja Map</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/vis-network/9.1.9/dist/vis-network.min.js"></script>
 <style>
-:root{{--bg:#0f1115;--fg:#e6e6e6;--mut:#9aa0a8;--card:#171a21;--bd:#262b34}}
+:root{{color-scheme:dark;--bg:#0f1115;--fg:#e6e6e6;--mut:#9aa0a8;--card:#171a21;--bd:#262b34}}
 *{{box-sizing:border-box}}
 body{{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif}}
-header{{padding:16px 20px;border-bottom:1px solid var(--bd)}}
+header{{padding:10px 20px;border-bottom:1px solid var(--bd);height:68px;overflow:hidden}}
 h1{{margin:0 0 4px;font-size:19px}}
 .stats{{color:var(--mut);font-size:13px}} .stats b{{color:var(--fg)}}
-.wrap{{padding:8px 20px 16px}}
-.tree{{max-width:1400px;margin:0 auto}}
-#net{{height:calc(100vh - 70px);min-height:420px;background:#0b0d11;border:1px solid var(--bd);border-radius:10px}}
-.controls{{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}}
+.main{{display:grid;grid-template-columns:minmax(300px,32%) 1fr;grid-template-rows:minmax(0,1fr);height:calc(100vh - 68px)}}
+.side{{order:-1;overflow:auto;scrollbar-color:var(--bd) var(--bg);padding:0 16px 16px 20px;border-right:1px solid var(--bd)}}
+.graph{{display:flex;flex-direction:column;min-width:0;padding:0 20px 10px 16px}}
+.netwrap{{flex:1;min-height:0}}
+#net{{height:100%;background:#0b0d11;border:1px solid var(--bd);border-radius:10px}}
+.side h2{{border-top:0;margin:12px 0 4px;padding-top:0}}
+a.jump,#tograph{{display:none}}
+@media(max-width:900px){{header{{height:auto}} .main{{display:flex;flex-direction:column;height:auto}} .graph{{order:-1;padding:0 16px}} .side{{order:0;border-right:0;padding:0 16px}} .netwrap{{flex:none}} #net{{height:70vh}} a.jump,#tograph{{display:inline-block}}}}
+.controls{{display:flex;gap:10px;flex-wrap:wrap;align-items:center}}
 .controls label{{font-size:13px;color:var(--mut);display:flex;gap:5px;align-items:center}}
 select,button{{background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:7px;padding:6px 10px;font-size:13px}}
 .legend{{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0;font-size:12px;color:var(--mut)}}
@@ -203,7 +208,7 @@ summary{{cursor:pointer;list-style:none}} summary::-webkit-details-marker{{displ
 .pr3,.pr4,.pr5{{color:#f2c14e;border-color:#6a5a2a}} .pr1,.pr2{{color:var(--mut)}}
 .lab{{font-size:10px;background:#20252e;border:1px solid var(--bd);border-radius:10px;padding:0 6px;color:#b7c3d0}}
 .dep{{font-size:10px;color:#e0893d}}
-.netwrap{{position:relative}}
+.netwrap{{position:relative}} .controls{{margin:10px 0 6px}} .legend{{margin:6px 0 0}}
 #panel{{position:absolute;top:10px;right:10px;width:300px;max-width:65%;max-height:88%;overflow:auto;background:rgba(16,19,24,.96);border:1px solid var(--bd);border-radius:8px;padding:10px 12px;font-size:12px;box-shadow:0 6px 20px rgba(0,0,0,.4)}}
 #panel.hidden{{display:none}}
 .phdr{{font-weight:600;font-size:13px;margin-bottom:2px}}
@@ -217,11 +222,12 @@ summary{{cursor:pointer;list-style:none}} summary::-webkit-details-marker{{displ
 .psel{{margin:0 7px 0 0;vertical-align:middle;cursor:pointer}}
 .treebar{{position:sticky;top:0;z-index:1;background:var(--bg);padding:8px 0;display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--mut)}}
 a.jump{{color:var(--mut);font-size:13px}}
-@media(prefers-color-scheme:light){{:root{{--bg:#f7f8fa;--fg:#1a1d22;--mut:#5a626c;--card:#fff;--bd:#dce0e6}}#net{{background:#fff}}}}
+@media(prefers-color-scheme:light){{:root{{color-scheme:light;--bg:#f7f8fa;--fg:#1a1d22;--mut:#5a626c;--card:#fff;--bd:#dce0e6}}#net{{background:#fff}}}}
 </style></head><body>
 <header><h1>Vikunja Map — projects, tasks &amp; dependencies</h1>
 <div class="stats">Generated {today} · <b>{len(pos_ids)}</b> projects · <b>{tot}</b> tasks (<b>{tot-done}</b> open, {done} done) · <b>{len(edges)}</b> dependencies · {len(gnodes)} tasks in the graph</div></header>
-<div class="wrap">
+<div class="main">
+<div class="graph">
 <div class="controls">
 <label>Project: <select id="pf"><option value="">— all —</option>{''.join(f'<option value="{pid}">{html.escape(pmap[pid]["title"])}</option>' for pid in pos_ids)}</select></label>
 <label><input type="checkbox" id="rel" checked> show "related"</label>
@@ -233,10 +239,13 @@ a.jump{{color:var(--mut);font-size:13px}}
 </div>
 <div class="key">Red <b>arrows</b> = "blocks" (A → B: A blocks B) · <i>grey dashed</i> = "related" · faded nodes = done · bigger nodes = priority ≥3</div>
 <div class="netwrap"><div id="net"></div><div id="panel" class="hidden">Click a task to see what it unblocks, or use "Critical path".</div></div>
-<div class="legend">{legend}</div>
+</div>
+<div class="side">
 <div class="tree" id="list"><h2>Full tree — all projects and tasks</h2>
-<div class="treebar"><b id="fcount"></b><button id="showall">Show all</button><button id="tograph">↑ Graph</button><span>Tick the projects to keep in the graph · click a task to highlight it</span></div>
+<div class="treebar"><b id="fcount"></b><button id="showall">Show all</button><button id="tograph">↑ Graph</button><span>Tick the projects to highlight in the graph · click a task to find it</span></div>
 {tree}</div>
+<div class="legend">{legend}</div>
+</div>
 </div>
 <script>
 const NODES={_script_json(gnodes)};
@@ -244,12 +253,13 @@ const EDGES={_script_json(gedges)};
 const META={_script_json(meta)};
 const light=matchMedia('(prefers-color-scheme: light)').matches;
 const FG=light?'#333':'#ccc', FGON=light?'#000':'#fff', FGOFF=light?'#ddd':'#2a2a2a';
+const FS=42;
 const nodes=new vis.DataSet(NODES);
 const alledges=EDGES.map((e,i)=>Object.assign({{id:'e'+i}},e));
 let edges=new vis.DataSet(alledges);
 const container=document.getElementById('net');
 const network=new vis.Network(container,{{nodes:nodes,edges:edges}},{{
- physics:{{enabled:true,barnesHut:{{gravitationalConstant:-8000,centralGravity:0.8,springLength:120,avoidOverlap:0.3,springConstant:0.04,damping:0.4}},minVelocity:3,stabilization:{{iterations:250}}}},
+ physics:{{enabled:true,barnesHut:{{gravitationalConstant:-8000,springLength:120,springConstant:0.04,damping:0.4}},minVelocity:3,stabilization:{{iterations:250}}}},
  interaction:{{hover:true,tooltipDelay:120,selectConnectedEdges:false}},
  nodes:{{borderWidth:1,borderWidthSelected:6,font:{{color:FG,size:42}},scaling:{{label:{{drawThreshold:3}}}}}},edges:{{smooth:{{type:'continuous'}}}}
 }});
@@ -287,19 +297,15 @@ const boxes=[...document.querySelectorAll('.psel')];
 let selected=new Set(); // empty = all projects
 let autofit=true;       // follow the layout until the user interacts
 let mark=null;          // current highlight: {{set, color, width, dim}}
-const pos={{}};
 function inFilter(pid){{ return !selected.size||selected.has(+pid); }}
 function shown(id){{ return !!META[id]&&inFilter(META[id].pid); }}
-// only writer of the DataSets: update() on a filtered-out node would put it back
 function render(){{
- nodes.update(NODES.filter(n=>shown(n.id)).map(n=>{{
-  const on=!mark||mark.set.has(n.id);
-  return {{id:n.id,opacity:mark?(on?1:mark.dim):n.opacity,font:{{color:mark?(on?FGON:FGOFF):FG,size:42}}}}; }}));
- const want=alledges.filter(e=>shown(e.from)&&shown(e.to)&&(relOn()||!e.dashes));
- const keep=new Set(want.map(e=>e.id));
- edges.remove(edges.getIds().filter(id=>!keep.has(id)));
- edges.update(want.map(e=>{{
-  if(!mark)return e;
+ nodes.update(NODES.map(n=>{{
+  const inF=shown(n.id), on=mark?mark.set.has(n.id):inF;
+  return {{id:n.id,opacity:mark?(on?1:mark.dim):(inF?n.opacity:0.08),font:{{color:on?(mark?FGON:FG):FGOFF,size:FS}}}}; }}));
+ edges.clear();
+ edges.add(alledges.filter(e=>relOn()||!e.dashes).map(e=>{{
+  if(!mark){{ const inF=shown(e.from)&&shown(e.to); return inF?e:Object.assign({{}},e,{{color:{{color:e.color.color,opacity:0.06}}}}); }}
   const on=mark.set.has(e.from)&&mark.set.has(e.to)&&!e.dashes;
   return Object.assign({{}},e,{{color:{{color:on?mark.color:e.color.color,opacity:on?1:mark.dim}},width:on?mark.width:1}}); }}));
 }}
@@ -316,24 +322,16 @@ function setProjects(sel){{
  selected=sel;
  boxes.forEach(b=>b.checked=sel.has(+b.value));
  pf.value=sel.size===1?String([...sel][0]):'';
- network.releaseNode(); // before removing nodes
- Object.assign(pos,network.getPositions());
- nodes.remove(nodes.getIds().filter(id=>!shown(id)));
- nodes.add(NODES.filter(n=>shown(n.id)&&!nodes.get(n.id)).map(n=>Object.assign({{}},n,pos[n.id])));
  clearSel();
- document.getElementById('fcount').textContent=(sel.size?sel.size+' projects selected':'All projects')+' · '+nodes.length+' nodes in the graph';
- if(!nodes.length){{ panel.textContent='No tasks with dependencies in the selected projects.'; panel.classList.remove('hidden'); }}
- else if(document.getElementById('phys').checked){{ autofit=true; network.stabilize(200); }}
- else network.fit();
+ document.getElementById('fcount').textContent=(sel.size?sel.size+' projects selected · '+NODES.filter(n=>shown(n.id)).length+' of '+NODES.length+' nodes highlighted':'All projects · '+NODES.length+' nodes in the graph');
 }}
 function highlightSet(ids){{ mark={{set:new Set(ids),color:'#ffb454',width:2.4,dim:0.12}}; render(); }}
 function pickTask(row){{
  const id=+row.dataset.id;
  clearSel(); markRow(id);
- container.scrollIntoView({{block:'center'}});
+ const b=container.getBoundingClientRect(); if(b.top<0||b.bottom>innerHeight)container.scrollIntoView({{block:'center'}});
  let why='';
- if(!inFilter(row.dataset.pid))why='Its project is filtered out: tick it or press "Show all".';
- else if(!META[id])why='It has no dependencies, so it has no node in the graph.';
+ if(!META[id])why='It has no dependencies, so it has no node in the graph.';
  if(why){{
   panel.innerHTML='<div class="phdr">#'+id+'</div>'+why; panel.classList.remove('hidden'); return;
  }}
@@ -349,7 +347,7 @@ function showTask(sel){{
  h+='<div class="prow">Downstream: <b>'+arr.length+'</b> tasks · proxy weight ~<b>'+w+'</b></div>';
  h+='<div class="prow">Longest chain from here: <b>'+lp.path.length+'</b> tasks · weight ~<b>'+lp.w+'</b></div>';
  if(arr.length){{ h+='<div class="plist">'+arr.slice(0,25).map(id=>'<div>• '+fmt(id)+' <span class="pp">P'+((META[id]||{{}}).prio||0)+'</span></div>').join('')+(arr.length>25?'<div>…+'+(arr.length-25)+' more</div>':'')+'</div>'; }}
- h+='<div class="pnote">done/cancelled tasks excluded · computed on all projects, even filtered ones · proxy weight = sum of priorities (replace with real sizes)</div>';
+ h+='<div class="pnote">done/cancelled tasks excluded · proxy weight = sum of priorities (replace with real sizes)</div>';
  panel.innerHTML=h; panel.classList.remove('hidden');
  const hl=new Set([sel]); reachAll(sel).forEach(x=>hl.add(x));
  highlightSet([...hl]);
@@ -375,7 +373,7 @@ document.getElementById('crit').onclick=()=>{{
  let best={{w:0,path:[]}}; Object.keys(META).forEach(id=>{{ if(isDone(+id))return; const r=longest(+id); if(r.w>best.w)best=r; }});
  if(!best.path.length)return;
  clearSel();
- let h='<div class="phdr">Critical path</div><div class="psub">longest blocking chain among <b>open</b> tasks · '+best.path.length+' tasks · weight ~'+best.w+'</div><div class="plist">'+best.path.map((id,i)=>'<div>'+(i+1)+'. '+fmt(id)+' <span class="pp">P'+((META[id]||{{}}).prio||0)+'</span></div>').join('')+'</div><div class="pnote">done/cancelled tasks excluded · computed on all projects, even filtered ones · proxy weight = sum of priorities</div>';
+ let h='<div class="phdr">Critical path</div><div class="psub">longest blocking chain among <b>open</b> tasks · '+best.path.length+' tasks · weight ~'+best.w+'</div><div class="plist">'+best.path.map((id,i)=>'<div>'+(i+1)+'. '+fmt(id)+' <span class="pp">P'+((META[id]||{{}}).prio||0)+'</span></div>').join('')+'</div><div class="pnote">done/cancelled tasks excluded · proxy weight = sum of priorities</div>';
  panel.innerHTML=h; panel.classList.remove('hidden');
  const route=expand(best.path);
  mark={{set:route,color:'#59d98e',width:3,dim:0.08}}; render();
