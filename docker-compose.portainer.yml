@@ -1,0 +1,40 @@
+# Portainer: Stacks > Add stack > Repository, compose path = docker-compose.portainer.yml
+# Set these in the stack's "Environment variables" (no .env file is needed):
+#   VIKUNJA_URL     URL of Vikunja as seen from the container
+#   VIKUNJA_TOKEN   read-only API token
+#   MAP_HOST        hostname for the map
+#   MAP_MIDDLEWARE  existing Traefik middleware, e.g. my-allowlist@file
+#                   (required: the app has no login and shows every task)
+# Optional: TRAEFIK_NETWORK (default: proxy), CACHE_TTL (default: 60)
+services:
+  vikunja-map:
+    build: .
+    image: vikunja-map:portainer
+    pull_policy: build
+    container_name: vikunja-map
+    environment:
+      VIKUNJA_URL: ${VIKUNJA_URL:?set VIKUNJA_URL}
+      VIKUNJA_TOKEN: ${VIKUNJA_TOKEN:?set VIKUNJA_TOKEN}
+      CACHE_TTL: ${CACHE_TTL:-60}
+    restart: unless-stopped
+    networks:
+      - proxy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false" # built locally, nothing to pull
+      - "traefik.enable=true"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-proxy}"
+      - "traefik.http.routers.vikunja-map.rule=Host(`${MAP_HOST:?set MAP_HOST}`)"
+      - "traefik.http.routers.vikunja-map.entrypoints=websecure"
+      - "traefik.http.routers.vikunja-map.tls=true"
+      - "traefik.http.routers.vikunja-map.middlewares=${MAP_MIDDLEWARE:?set MAP_MIDDLEWARE}"
+      - "traefik.http.services.vikunja-map.loadbalancer.server.port=8000"
+
+networks:
+  proxy:
+    external: true
+    name: ${TRAEFIK_NETWORK:-proxy}

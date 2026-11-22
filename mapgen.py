@@ -22,9 +22,9 @@ import urllib.error
 
 
 def _api():
-    url = os.environ['VIKUNJA_URL'].rstrip('/')
+    url = os.environ['VIKUNJA_URL'].strip().rstrip('/')
     base = url if url.endswith('/api/v1') else url + '/api/v1'
-    return base, os.environ['VIKUNJA_TOKEN']
+    return base, os.environ['VIKUNJA_TOKEN'].strip()
 
 
 def _call(path):
@@ -36,6 +36,28 @@ def _call(path):
         return json.loads(res.read().decode())
 
 
+def _get_all(path):
+    """Read every page: the API caps per_page at max_items_per_page (50 by default)."""
+    items, page = {}, 1
+    while True:
+        sep = '&' if '?' in path else '?'
+        url = f"{path}{sep}per_page=50&page={page}"
+        new = {x['id']: x for x in (_call(url) or []) if x['id'] not in items}
+        # stop on a page with nothing new, not on a short one: the cap is configurable
+        if not new:
+            return list(items.values())
+        items.update(new)
+        page += 1
+
+
+def _script_json(value):
+    """JSON for an inline <script>: no value may be able to close the tag."""
+    return (json.dumps(value)
+            .replace('<', '\\u003c')
+            .replace('>', '\\u003e')
+            .replace('&', '\\u0026'))
+
+
 def fetch():
     """Return (projects, tasks, edges) from the Vikunja API.
 
@@ -43,10 +65,10 @@ def fetch():
     {'blocks', 'precedes', 'related'}; 'blocked'/'follows' are the reverse of
     'blocks'/'precedes' and are skipped to avoid duplicates.
     """
-    projs = [p for p in _call('/projects?per_page=200') if p['id'] > 0]
+    projs = [p for p in _get_all('/projects') if p['id'] > 0]
     tasks = {}
     for p in projs:
-        for t in _call(f"/projects/{p['id']}/tasks?per_page=250"):
+        for t in _get_all(f"/projects/{p['id']}/tasks?sort_by=id&order_by=asc"):
             tasks[t['id']] = t
     edges = []
     for tid, t in tasks.items():
@@ -91,11 +113,12 @@ def build(projs, tasks, edges):
         pid = t['project_id']
         gnodes.append({'id': tid, 'label': f"#{tid}",
             'title': f"#{tid} · {html.escape(t['title'])}\n[{html.escape(pmap[pid]['title'])}]\n{'DONE' if t['done'] else 'open'} · priority {t.get('priority', 0)}",
-            'color': {'background': colors.get(pid, '#888'), 'border': '#222'},
-            'shape': 'dot', 'size': 10 + (4 if t.get('priority', 0) >= 3 else 0),
+            'color': {'background': colors.get(pid, '#888'), 'border': '#222',
+                      'highlight': {'background': colors.get(pid, '#888'), 'border': '#f2c14e'}},
+            'shape': 'dot', 'size': 22 + (10 if t.get('priority', 0) >= 3 else 0),
             'opacity': 0.45 if t['done'] else 1.0,
-            'font': {'color': '#bbb', 'size': 9}})
-        meta[tid] = {'t': short(t['title'], 70), 'p': pmap[pid]['title'],
+            })
+        meta[tid] = {'t': short(t['title'], 70), 'p': pmap[pid]['title'], 'pid': pid,
                      'prio': t.get('priority', 0) or 0, 'done': bool(t['done'])}
     gedges = []
     for a, b, k in edges:
@@ -128,7 +151,7 @@ def build(projs, tasks, edges):
         op = sum(1 for t in ts if not t['done']); dn = len(ts) - op
         c = colors.get(pid, '#888')
         rows = [f'<details class="proj" style="--pc:{c};margin-left:{depth*14}px" {"open" if depth<1 else ""}>']
-        rows.append(f'<summary><span class="dot" style="background:{c}"></span><b>{html.escape(p["title"])}</b> <span class="pid">#{pid}</span> <span class="cnt">{op} open · {dn} done</span></summary>')
+        rows.append(f'<summary><input type="checkbox" class="psel" value="{pid}" title="Show in the graph (with sub-projects)"><span class="dot" style="background:{c}"></span><b>{html.escape(p["title"])}</b> <span class="pid">#{pid}</span> <span class="cnt">{op} open · {dn} done</span></summary>')
         for t in ts:
             cls = 'done' if t['done'] else ''
             pr = t.get('priority') or 0
@@ -136,7 +159,7 @@ def build(projs, tasks, edges):
             labs = ' '.join(f'<span class="lab">{html.escape(l["title"])}</span>' for l in (t.get('labels') or []))
             dm = depmarks(t)
             dmh = f'<span class="dep">{dm}</span>' if dm else ''
-            rows.append(f'<div class="task {cls}"><span class="st">{"✓" if t["done"] else "○"}</span> <span class="tid">#{t["id"]}</span> {prb} {html.escape(short(t["title"],90))} {labs} {dmh}</div>')
+            rows.append(f'<div class="task {cls}" data-id="{t["id"]}" data-pid="{pid}" tabindex="0"><span class="st">{"✓" if t["done"] else "○"}</span> <span class="tid">#{t["id"]}</span> {prb} {html.escape(short(t["title"],90))} {labs} {dmh}</div>')
         for cid in sorted(children.get(pid, [])):
             rows.append(render_proj(cid, depth + 1))
         rows.append('</details>')
@@ -158,8 +181,9 @@ body{{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,Seg
 header{{padding:16px 20px;border-bottom:1px solid var(--bd)}}
 h1{{margin:0 0 4px;font-size:19px}}
 .stats{{color:var(--mut);font-size:13px}} .stats b{{color:var(--fg)}}
-.wrap{{padding:16px 20px;max-width:1400px;margin:0 auto}}
-#net{{height:620px;background:#0b0d11;border:1px solid var(--bd);border-radius:10px}}
+.wrap{{padding:8px 20px 16px}}
+.tree{{max-width:1400px;margin:0 auto}}
+#net{{height:calc(100vh - 70px);min-height:420px;background:#0b0d11;border:1px solid var(--bd);border-radius:10px}}
 .controls{{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}}
 .controls label{{font-size:13px;color:var(--mut);display:flex;gap:5px;align-items:center}}
 select,button{{background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:7px;padding:6px 10px;font-size:13px}}
@@ -180,7 +204,7 @@ summary{{cursor:pointer;list-style:none}} summary::-webkit-details-marker{{displ
 .lab{{font-size:10px;background:#20252e;border:1px solid var(--bd);border-radius:10px;padding:0 6px;color:#b7c3d0}}
 .dep{{font-size:10px;color:#e0893d}}
 .netwrap{{position:relative}}
-#panel{{position:absolute;top:10px;right:10px;width:300px;max-height:88%;overflow:auto;background:rgba(16,19,24,.96);border:1px solid var(--bd);border-radius:8px;padding:10px 12px;font-size:12px;box-shadow:0 6px 20px rgba(0,0,0,.4)}}
+#panel{{position:absolute;top:10px;right:10px;width:300px;max-width:65%;max-height:88%;overflow:auto;background:rgba(16,19,24,.96);border:1px solid var(--bd);border-radius:8px;padding:10px 12px;font-size:12px;box-shadow:0 6px 20px rgba(0,0,0,.4)}}
 #panel.hidden{{display:none}}
 .phdr{{font-weight:600;font-size:13px;margin-bottom:2px}}
 .psub{{color:var(--mut);margin-bottom:8px}}
@@ -188,6 +212,11 @@ summary{{cursor:pointer;list-style:none}} summary::-webkit-details-marker{{displ
 .plist{{margin-top:8px;border-top:1px solid var(--bd);padding-top:6px;line-height:1.5}}
 .pp{{color:var(--mut);font-size:10px}}
 .pnote{{margin-top:8px;color:var(--mut);font-size:10px;font-style:italic}}
+.task[data-id]{{cursor:pointer}} .task:hover{{background:var(--card)}}
+.task.sel{{background:rgba(242,193,78,.18);outline:1px solid #f2c14e}}
+.psel{{margin:0 7px 0 0;vertical-align:middle;cursor:pointer}}
+.treebar{{position:sticky;top:0;z-index:1;background:var(--bg);padding:8px 0;display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--mut)}}
+a.jump{{color:var(--mut);font-size:13px}}
 @media(prefers-color-scheme:light){{:root{{--bg:#f7f8fa;--fg:#1a1d22;--mut:#5a626c;--card:#fff;--bd:#dce0e6}}#net{{background:#fff}}}}
 </style></head><body>
 <header><h1>Vikunja Map — projects, tasks &amp; dependencies</h1>
@@ -200,25 +229,29 @@ summary{{cursor:pointer;list-style:none}} summary::-webkit-details-marker{{displ
 <button id="fit">Fit</button>
 <button id="crit">Critical path</button>
 <button id="reset">Clear selection</button>
+<a class="jump" href="#list">↓ Project list and filter</a>
 </div>
 <div class="key">Red <b>arrows</b> = "blocks" (A → B: A blocks B) · <i>grey dashed</i> = "related" · faded nodes = done · bigger nodes = priority ≥3</div>
 <div class="netwrap"><div id="net"></div><div id="panel" class="hidden">Click a task to see what it unblocks, or use "Critical path".</div></div>
 <div class="legend">{legend}</div>
-<h2>Full tree — all projects and tasks</h2>
-{tree}
+<div class="tree" id="list"><h2>Full tree — all projects and tasks</h2>
+<div class="treebar"><b id="fcount"></b><button id="showall">Show all</button><button id="tograph">↑ Graph</button><span>Tick the projects to keep in the graph · click a task to highlight it</span></div>
+{tree}</div>
 </div>
 <script>
-const NODES={json.dumps(gnodes)};
-const EDGES={json.dumps(gedges)};
-const META={json.dumps(meta)};
+const NODES={_script_json(gnodes)};
+const EDGES={_script_json(gedges)};
+const META={_script_json(meta)};
+const light=matchMedia('(prefers-color-scheme: light)').matches;
+const FG=light?'#333':'#ccc', FGON=light?'#000':'#fff', FGOFF=light?'#ddd':'#2a2a2a';
 const nodes=new vis.DataSet(NODES);
-const alledges=EDGES;
+const alledges=EDGES.map((e,i)=>Object.assign({{id:'e'+i}},e));
 let edges=new vis.DataSet(alledges);
 const container=document.getElementById('net');
 const network=new vis.Network(container,{{nodes:nodes,edges:edges}},{{
- physics:{{enabled:true,barnesHut:{{gravitationalConstant:-8000,springLength:120,springConstant:0.04,damping:0.4}},stabilization:{{iterations:250}}}},
- interaction:{{hover:true,tooltipDelay:120}},
- nodes:{{borderWidth:1}},edges:{{smooth:{{type:'continuous'}}}}
+ physics:{{enabled:true,barnesHut:{{gravitationalConstant:-8000,centralGravity:0.8,springLength:120,avoidOverlap:0.3,springConstant:0.04,damping:0.4}},minVelocity:3,stabilization:{{iterations:250}}}},
+ interaction:{{hover:true,tooltipDelay:120,selectConnectedEdges:false}},
+ nodes:{{borderWidth:1,borderWidthSelected:6,font:{{color:FG,size:42}},scaling:{{label:{{drawThreshold:3}}}}}},edges:{{smooth:{{type:'continuous'}}}}
 }});
 const fwd={{}},rev={{}};
 alledges.forEach(e=>{{ if(!e.dashes){{ (fwd[e.from]=fwd[e.from]||[]).push(e.to); (rev[e.to]=rev[e.to]||[]).push(e.from); }} }});
@@ -249,21 +282,63 @@ function esc(s){{ return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;'); }}
 function fmt(id){{ const m=META[id]||{{}}; return '#'+id+' '+esc(m.t); }}
 function relOn(){{ return document.getElementById('rel').checked; }}
 const panel=document.getElementById('panel');
-function applyFilters(){{
- const pf=document.getElementById('pf').value;
- const showrel=relOn();
- edges.clear(); edges.add(alledges.filter(e=> showrel? true : !e.dashes));
- const ptxt = pf? document.querySelector('#pf option[value="'+pf+'"]').textContent : null;
- nodes.update(NODES.map(n=>{{
-   const vis2 = !ptxt || n.title.includes('['+ptxt+']');
-   return {{id:n.id,opacity: vis2? n.opacity : 0.08, font:{{color: vis2?'#bbb':'#2a2a2a',size:9}}}};
- }}));
+const pf=document.getElementById('pf');
+const boxes=[...document.querySelectorAll('.psel')];
+let selected=new Set(); // empty = all projects
+let autofit=true;       // follow the layout until the user interacts
+let mark=null;          // current highlight: {{set, color, width, dim}}
+const pos={{}};
+function inFilter(pid){{ return !selected.size||selected.has(+pid); }}
+function shown(id){{ return !!META[id]&&inFilter(META[id].pid); }}
+// only writer of the DataSets: update() on a filtered-out node would put it back
+function render(){{
+ nodes.update(NODES.filter(n=>shown(n.id)).map(n=>{{
+  const on=!mark||mark.set.has(n.id);
+  return {{id:n.id,opacity:mark?(on?1:mark.dim):n.opacity,font:{{color:mark?(on?FGON:FGOFF):FG,size:42}}}}; }}));
+ const want=alledges.filter(e=>shown(e.from)&&shown(e.to)&&(relOn()||!e.dashes));
+ const keep=new Set(want.map(e=>e.id));
+ edges.remove(edges.getIds().filter(id=>!keep.has(id)));
+ edges.update(want.map(e=>{{
+  if(!mark)return e;
+  const on=mark.set.has(e.from)&&mark.set.has(e.to)&&!e.dashes;
+  return Object.assign({{}},e,{{color:{{color:on?mark.color:e.color.color,opacity:on?1:mark.dim}},width:on?mark.width:1}}); }}));
 }}
-function highlightSet(ids){{
- const set=new Set(ids);
- nodes.update(NODES.map(n=>({{id:n.id,opacity:set.has(n.id)?1.0:0.08,font:{{color:set.has(n.id)?'#fff':'#2a2a2a',size:9}}}})));
- edges.clear();
- edges.add(alledges.map(e=>{{ const on=set.has(e.from)&&set.has(e.to)&&!e.dashes; return Object.assign({{}},e,{{color:{{color:on?'#ffb454':(e.dashes?'#7a7a7a':'#e0533d'),opacity:on?1:0.12}},width:on?2.4:1}}); }}).filter(e=> relOn()?true:!e.dashes));
+function markRow(id){{
+ document.querySelectorAll('.task.sel').forEach(r=>r.classList.remove('sel'));
+ const r=id&&document.querySelector('.task[data-id="'+id+'"]');
+ if(r)r.classList.add('sel');
+}}
+function clearSel(){{
+ network.releaseNode(); mark=null; markRow(null); network.unselectAll();
+ panel.classList.add('hidden'); render();
+}}
+function setProjects(sel){{
+ selected=sel;
+ boxes.forEach(b=>b.checked=sel.has(+b.value));
+ pf.value=sel.size===1?String([...sel][0]):'';
+ network.releaseNode(); // before removing nodes
+ Object.assign(pos,network.getPositions());
+ nodes.remove(nodes.getIds().filter(id=>!shown(id)));
+ nodes.add(NODES.filter(n=>shown(n.id)&&!nodes.get(n.id)).map(n=>Object.assign({{}},n,pos[n.id])));
+ clearSel();
+ document.getElementById('fcount').textContent=(sel.size?sel.size+' projects selected':'All projects')+' · '+nodes.length+' nodes in the graph';
+ if(!nodes.length){{ panel.textContent='No tasks with dependencies in the selected projects.'; panel.classList.remove('hidden'); }}
+ else if(document.getElementById('phys').checked){{ autofit=true; network.stabilize(200); }}
+ else network.fit();
+}}
+function highlightSet(ids){{ mark={{set:new Set(ids),color:'#ffb454',width:2.4,dim:0.12}}; render(); }}
+function pickTask(row){{
+ const id=+row.dataset.id;
+ clearSel(); markRow(id);
+ container.scrollIntoView({{block:'center'}});
+ let why='';
+ if(!inFilter(row.dataset.pid))why='Its project is filtered out: tick it or press "Show all".';
+ else if(!META[id])why='It has no dependencies, so it has no node in the graph.';
+ if(why){{
+  panel.innerHTML='<div class="phdr">#'+id+'</div>'+why; panel.classList.remove('hidden'); return;
+ }}
+ autofit=false; network.selectNodes([id],false); showTask(id);
+ network.focus(id,{{scale:0.55,locked:true,animation:false}}); // animated + locked throws if clicked during the animation
 }}
 function showTask(sel){{
  const direct=succOpen(sel); const down=downOpen(sel); const arr=[...down];
@@ -274,28 +349,41 @@ function showTask(sel){{
  h+='<div class="prow">Downstream: <b>'+arr.length+'</b> tasks · proxy weight ~<b>'+w+'</b></div>';
  h+='<div class="prow">Longest chain from here: <b>'+lp.path.length+'</b> tasks · weight ~<b>'+lp.w+'</b></div>';
  if(arr.length){{ h+='<div class="plist">'+arr.slice(0,25).map(id=>'<div>• '+fmt(id)+' <span class="pp">P'+((META[id]||{{}}).prio||0)+'</span></div>').join('')+(arr.length>25?'<div>…+'+(arr.length-25)+' more</div>':'')+'</div>'; }}
- h+='<div class="pnote">done/cancelled tasks excluded · proxy weight = sum of priorities (replace with real sizes)</div>';
+ h+='<div class="pnote">done/cancelled tasks excluded · computed on all projects, even filtered ones · proxy weight = sum of priorities (replace with real sizes)</div>';
  panel.innerHTML=h; panel.classList.remove('hidden');
  const hl=new Set([sel]); reachAll(sel).forEach(x=>hl.add(x));
  highlightSet([...hl]);
 }}
-network.on('click',p=>{{ if(p.nodes.length){{ showTask(p.nodes[0]); }} else {{ panel.classList.add('hidden'); applyFilters(); }} }});
-document.getElementById('pf').onchange=applyFilters;
-document.getElementById('rel').onchange=applyFilters;
+network.on('click',p=>{{ autofit=false; if(p.nodes.length){{ markRow(p.nodes[0]); showTask(p.nodes[0]); }} else clearSel(); }});
+network.on('dragStart',()=>{{ autofit=false; network.releaseNode(); }});
+network.on('zoom',()=>{{ autofit=false; }});
+pf.onchange=()=>setProjects(new Set(pf.value?[+pf.value]:[]));
+boxes.forEach(b=>b.onchange=()=>{{
+ const next=new Set(selected);
+ b.closest('details').querySelectorAll('.psel').forEach(c=>{{ if(b.checked)next.add(+c.value); else next.delete(+c.value); }});
+ setProjects(next); }});
+document.getElementById('showall').onclick=()=>setProjects(new Set());
+document.getElementById('tograph').onclick=()=>container.scrollIntoView({{block:'center'}});
+document.querySelectorAll('.task').forEach(r=>{{
+ r.onclick=()=>pickTask(r);
+ r.onkeydown=e=>{{ if(e.key==='Enter')pickTask(r); }}; }});
+document.getElementById('rel').onchange=render;
 document.getElementById('phys').onchange=e=>network.setOptions({{physics:{{enabled:e.target.checked}}}});
-document.getElementById('fit').onclick=()=>network.fit({{animation:true}});
-document.getElementById('reset').onclick=()=>{{ panel.classList.add('hidden'); applyFilters(); }};
+document.getElementById('fit').onclick=()=>{{ network.releaseNode(); network.fit({{animation:true}}); }};
+document.getElementById('reset').onclick=clearSel;
 document.getElementById('crit').onclick=()=>{{
  let best={{w:0,path:[]}}; Object.keys(META).forEach(id=>{{ if(isDone(+id))return; const r=longest(+id); if(r.w>best.w)best=r; }});
  if(!best.path.length)return;
- let h='<div class="phdr">Critical path</div><div class="psub">longest blocking chain among <b>open</b> tasks · '+best.path.length+' tasks · weight ~'+best.w+'</div><div class="plist">'+best.path.map((id,i)=>'<div>'+(i+1)+'. '+fmt(id)+' <span class="pp">P'+((META[id]||{{}}).prio||0)+'</span></div>').join('')+'</div><div class="pnote">done/cancelled tasks excluded · proxy weight = sum of priorities</div>';
+ clearSel();
+ let h='<div class="phdr">Critical path</div><div class="psub">longest blocking chain among <b>open</b> tasks · '+best.path.length+' tasks · weight ~'+best.w+'</div><div class="plist">'+best.path.map((id,i)=>'<div>'+(i+1)+'. '+fmt(id)+' <span class="pp">P'+((META[id]||{{}}).prio||0)+'</span></div>').join('')+'</div><div class="pnote">done/cancelled tasks excluded · computed on all projects, even filtered ones · proxy weight = sum of priorities</div>';
  panel.innerHTML=h; panel.classList.remove('hidden');
  const route=expand(best.path);
- nodes.update(NODES.map(n=>({{id:n.id,opacity:route.has(n.id)?1:0.07,font:{{color:route.has(n.id)?'#fff':'#2a2a2a',size:9}}}})));
- edges.clear();
- edges.add(alledges.map(e=>{{ const on=route.has(e.from)&&route.has(e.to)&&!e.dashes; return Object.assign({{}},e,{{color:{{color:on?'#59d98e':(e.dashes?'#7a7a7a':'#e0533d'),opacity:on?1:0.08}},width:on?3:1}}); }}).filter(e=> relOn()?true:!e.dashes));
+ mark={{set:route,color:'#59d98e',width:3,dim:0.08}}; render();
 }};
-network.on('stabilizationIterationsDone',()=>network.setOptions({{physics:{{enabled:document.getElementById('phys').checked}}}}));
+setInterval(()=>{{ if(autofit)network.fit(); }},1000);
+network.on('stabilized',()=>{{ if(autofit)network.fit(); autofit=false; }});
+document.getElementById('fcount').textContent='All projects · '+nodes.length+' nodes in the graph';
+render();
 </script>
 </body></html>"""
 

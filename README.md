@@ -23,6 +23,8 @@ that gate everything downstream, and the longest blocking chain at a glance.
 - **Leverage panel** — click a task to see how many tasks it unblocks directly,
   the full downstream set, and the longest chain starting from it.
 - **Critical path** — the longest chain of `blocks` among **open** tasks.
+- **Project filter & task lookup** — tick projects in the tree to show only those;
+  click a task in the tree to highlight it in the graph.
 - **Full tree** — every project (nested) and task with status, priority, labels
   and relation counts.
 - **Done/cancelled excluded from the maths** — completed tasks stay visible but
@@ -59,6 +61,13 @@ docker compose up -d --build
 # open http://localhost:8000
 ```
 
+## Portainer (behind Traefik)
+
+*Stacks → Add stack → Repository*, with compose path `docker-compose.portainer.yml`
+and these environment variables: `VIKUNJA_URL`, `VIKUNJA_TOKEN`, `MAP_HOST`,
+`MAP_MIDDLEWARE` and, unless your network is called `proxy`, `TRAEFIK_NETWORK`.
+The middleware is mandatory: the map has no login and shows every task.
+
 ## Run locally (no Docker)
 
 ```bash
@@ -91,7 +100,7 @@ publishing a host port. You **must** adjust three things to your setup:
 ## Notes & limitations
 
 - One render queries **every** project. With `CACHE_TTL=0`, each refresh makes
-  one API call per project. Raise `CACHE_TTL` if you keep the page open.
+  at least two API calls per project (more above 50 tasks). Raise `CACHE_TTL` if you keep the page open.
 - The leverage **weight** uses task priority as a proxy for effort, since
   Vikunja has no native estimate field. Swap in your own sizing (e.g. labels)
   by changing `eff()` in `mapgen.py`.

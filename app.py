@@ -9,7 +9,9 @@ CACHE_TTL (seconds): 0 = regenerate on every refresh (default, always fresh).
 Set VIKUNJA_URL and VIKUNJA_TOKEN in the environment (never in files).
 """
 import os
+import sys
 import time
+import urllib.error
 
 from flask import Flask, Response
 
@@ -34,15 +36,13 @@ def mapview():
         return Response(_cache['html'], mimetype='text/html')
     try:
         page = mapgen.generate()
-    except KeyError as ex:
-        # a required environment variable is missing (e.g. VIKUNJA_URL/TOKEN)
+    except Exception as ex:  # noqa: BLE001
+        # Exception texts can contain the token: expose and log only type and HTTP status.
+        code = f" (HTTP {ex.code})" if isinstance(ex, urllib.error.HTTPError) else ''
+        print(f"map build failed: {type(ex).__name__}{code}", file=sys.stderr, flush=True)
         return Response(
-            f"<h1>Missing configuration</h1><p>Environment variable: {ex}</p>",
-            status=500, mimetype='text/html')
-    except Exception as ex:  # noqa: BLE001 - generic message, never leak the token
-        return Response(
-            f"<h1>Failed to build the map</h1><pre>{type(ex).__name__}: {ex}</pre>"
-            "<p>Check that VIKUNJA_URL is reachable from the container and the token is valid.</p>",
+            "<h1>Failed to build the map</h1>"
+            "<p>Check VIKUNJA_URL and VIKUNJA_TOKEN. The error type is in the container log.</p>",
             status=502, mimetype='text/html')
     _cache['html'] = page
     _cache['ts'] = now
